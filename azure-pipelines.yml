@@ -28,7 +28,7 @@ resources:
     - repository: seed
       type: github
       name: blackforestsentinel/seed-pipelines
-      ref: refs/tags/v0.20.0
+      ref: refs/tags/v0.23.1
       # GitHub-Service-Connection der Azure-DevOps-Organisation (nur Lesezugriff nötig)
       endpoint: github-blackforestsentinel
 
@@ -53,8 +53,17 @@ extends:
     # eine Rolle aus auth.roles haben, und warnt sonst. Die Pipeline-Identität braucht dafür
     # zusätzliche Rechte (README von seed-pipelines).
     # checkConnectorConnections: true
+    # Eigene Skripte je Umgebung nach Deploy und Smoke-Test, etwa eine Container App auf ein neues
+    # Image stellen. Sie laufen als bash mit az, angemeldet mit der Service Connection der Umgebung
+    # (README von seed-pipelines, „Eigene Schritte nach dem Deploy“):
+    # extraDeploySteps:
+    #   - displayName: Worker umstellen
+    #     script: az containerapp update ...
     # Mit sso muss GET /api/me ohne Token mit 401 antworten.
     smokeTest:
       protectedPath: api/me
     environments:
       - name: dev
+        # Eigene Service Connection für diese Umgebung (so legt sie das zentrale Scaffold an);
+        # ohne Angabe gilt serviceConnection oben.
+        # serviceConnection: sc-my-app-dev
