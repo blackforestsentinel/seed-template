@@ -29,7 +29,7 @@ Die Pipeline baut und testet und plant die Infrastruktur. Nur wenn sich die Infr
 
 ## Lokal entwickeln
 
-Voraussetzungen: .NET SDK 10, Node 24 (Frontend und Hooks für Claude Code), Azure Functions Core Tools ab 4.13.0. Ältere Core Tools bringen einen Functions-Host vor .NET 10 mit; `func start` bricht dann mit „Could not load file or assembly 'Microsoft.Extensions.Options, Version=10.0.0.0'“ ab, weil die Queue-Erweiterung (`Microsoft.Azure.Functions.Worker.Extensions.Storage.Queues` 5.5.5) .NET-10-Bibliotheken braucht. In Azure läuft immer ein aktueller Host.
+Voraussetzungen: .NET SDK 10, Node 24 (Frontend und Hooks für Claude Code), Azure Functions Core Tools ab 4.13.0. Ältere Core Tools bringen einen Functions-Host vor .NET 10 mit; `func start` bricht dann mit „Could not load file or assembly 'Microsoft.Extensions.Options, Version=10.0.0.0'“ ab, weil die Queue-Erweiterung (`Microsoft.Azure.Functions.Worker.Extensions.Storage.Queues` 5.5.6) .NET-10-Bibliotheken braucht. In Azure läuft immer ein aktueller Host.
 
 ```bash
 # API auf http://localhost:7071
