@@ -141,11 +141,13 @@ keyVault:
   secretOfficers: []
 
 # Nur mit features.storage: Terraform legt Tabellen, Queues und Container an. Das Beispiel in
-# api/Api/Jobs nutzt die Tabelle jobs und die Queue jobs.
+# api/Api/Jobs nutzt die Tabelle jobs und die Queue jobs; Bfs.Seed.Storage dazu sentinelfailedjobs
+# (endgültig fehlgeschlagene Jobs) und sentinel-overflow (Werte über der Grenze einer Tabellenzeile).
+# StorageManifestTests prüft, dass hier steht, was die Stores und Jobs brauchen.
 storage:
-  tables: [jobs]
+  tables: [jobs, sentinelfailedjobs]
   queues: [jobs]
-  containers: []
+  containers: [sentinel-overflow]
   # Löschsperre auf dem Storage Account (Standard). Löschen von Tabellen, Queues, Containern oder
   # des Accounts geht dann nur über einen von Hand gestarteten Lauf mit „Datenlöschung bestätigen“.
   deletionLock: true

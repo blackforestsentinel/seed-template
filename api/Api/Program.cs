@@ -46,11 +46,12 @@ if (builder.Configuration.GetValue<bool>("Seed:Features:Mcp"))
 }
 
 // Feature storage aus project.yaml: Terraform setzt Seed__Features__Storage und die Verbindung
-// SeedStorage. Dann gibt es die Clients für Table, Blob und Queue; Beispiel in Jobs/.
+// SeedStorage. AddSeedStorage() bringt die Clients für Table, Blob und Queue, AddSentinelStorage()
+// die typisierten Stores (IStore<T>), Jobs, Dateien, Locks und Zähler darauf; Beispiel in Jobs/.
 if (builder.Configuration.GetValue<bool>("Seed:Features:Storage"))
 {
     builder.AddSeedStorage();
-    builder.Services.AddSeedTable<JobStatus>(JobStatus.TableName);
+    builder.Services.AddSentinelStorage().AddJobExample();
 }
 
 builder.Build().Run();
