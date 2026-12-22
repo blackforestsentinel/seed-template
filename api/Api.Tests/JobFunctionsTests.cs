@@ -1,38 +1,53 @@
-using System.Runtime.CompilerServices;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using Api.Jobs;
-using Azure;
 using Bfs.Seed.Storage;
+using Bfs.Seed.Storage.Testing;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Api.Tests;
 
-public class JobFunctionsTests
+/// <summary>
+/// Das Beispiel mit derselben Registrierung wie in Program.cs, aber auf dem Storage im Speicher aus
+/// Bfs.Seed.Storage.Testing: Semantik und Grenzen von Azure Storage, ohne Azurite.
+/// </summary>
+public sealed class JobFunctionsTests : IAsyncDisposable
 {
     private const string ObjectId = "aaaaaaaa-1111-2222-3333-444444444444";
     private const string OtherObjectId = "bbbbbbbb-1111-2222-3333-444444444444";
 
-    private readonly FakeJobTable jobs = new();
-    private readonly FakeQueue queue = new();
+    private readonly ServiceProvider provider = new ServiceCollection()
+        .AddLogging()
+        .AddSentinelStorage()
+        .AddJobExample()
+        .AddSentinelStorageInMemory()
+        .BuildServiceProvider();
+
     private readonly CancellationToken cancellationToken = TestContext.Current.CancellationToken;
 
-    private JobFunctions Functions => new(jobs, queue, NullLogger<JobFunctions>.Instance);
+    private IStore<JobStatus> Jobs => provider.GetRequiredService<IStore<JobStatus>>();
+
+    private InMemoryStorage Storage => provider.GetRequiredService<InMemoryStorage>();
+
+    private JobFunctions Functions => new(Jobs, provider.GetRequiredService<IJobDispatcher>());
+
+    public ValueTask DisposeAsync() => provider.DisposeAsync();
 
     [Fact]
-    public async Task Create_StoresStatusAndQueuesMessageInOwnPartition()
+    public async Task Create_StoresStatusAndQueuesJobInOwnPartition()
     {
         var result = Assert.IsType<AcceptedResult>(await Functions.Create(Request("""{"input":"hallo"}"""), cancellationToken));
 
         var response = Assert.IsType<JobResponse>(result.Value);
         Assert.Equal(JobState.Queued, response.Status);
-        var (queueName, message) = Assert.Single(queue.Sent);
-        Assert.Equal(JobFunctions.QueueName, queueName);
-        Assert.Equal(new JobMessage(ObjectId, response.Id), message);
-        Assert.Equal("hallo", jobs.Rows[(ObjectId, response.Id)].Input);
+        // Der Job und die Prüfnachricht der Outbox, die ihn nachschickt, falls der Prozess nach dem Commit stirbt.
+        Assert.NotEmpty(Storage.Messages(JobRegistration.QueueName));
+        var stored = await Jobs.In(ObjectId).GetAsync(response.Id, cancellationToken);
+        Assert.Equal("hallo", stored?.Value.Input);
     }
 
     [Fact]
@@ -42,8 +57,8 @@ public class JobFunctionsTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => Functions.Create(Request("""{"input":"hallo"}""", objectId: null), cancellationToken));
         await Assert.ThrowsAsync<InvalidOperationException>(() => Functions.Get(Request(null, objectId: null), Guid.NewGuid().ToString("N"), cancellationToken));
 
-        Assert.Empty(jobs.Rows);
-        Assert.Empty(queue.Sent);
+        Assert.Empty(Storage.Rows(JobStatus.TableName));
+        Assert.Empty(Storage.Messages(JobRegistration.QueueName));
     }
 
     [Theory]
@@ -52,14 +67,14 @@ public class JobFunctionsTests
     public async Task Create_WithoutInput_IsRejected(string body)
     {
         Assert.IsType<BadRequestObjectResult>(await Functions.Create(Request(body), cancellationToken));
-        Assert.Empty(queue.Sent);
+        Assert.Empty(Storage.Messages(JobRegistration.QueueName));
     }
 
     [Fact]
     public async Task Get_OnlyFindsOwnJobs()
     {
         var id = Guid.NewGuid().ToString("N");
-        jobs.Rows[(ObjectId, id)] = new JobStatus { PartitionKey = ObjectId, RowKey = id, Input = "x" };
+        await Jobs.AddAsync(new JobStatus(ObjectId, id, "x"), cancellationToken);
 
         Assert.IsType<OkObjectResult>(await Functions.Get(Request(null), id, cancellationToken));
         Assert.IsType<NotFoundResult>(await Functions.Get(Request(null, OtherObjectId), id, cancellationToken));
@@ -73,7 +88,7 @@ public class JobFunctionsTests
     [InlineData(JobStatus.Failed, JobState.Failed)]
     public void Response_KeepsStatusTextOfTable(string stored, JobState state)
     {
-        var response = JobResponse.From(new JobStatus { RowKey = "1", Status = stored });
+        var response = JobResponse.From(new JobStatus("p", "1", "x") { Status = stored });
 
         // Im JSON derselbe Text wie in der Tabelle: Clients sehen keinen Unterschied zum String von früher.
         Assert.Equal(state, response.Status);
@@ -81,34 +96,54 @@ public class JobFunctionsTests
     }
 
     [Fact]
-    public async Task Process_SetsResultAndCountsAttempts()
+    public async Task CreatedJob_IsProcessed_ResultAndAttemptsInStatus()
     {
-        jobs.Rows[("p", "1")] = new JobStatus { PartitionKey = "p", RowKey = "1", Input = "hallo" };
+        var created = Assert.IsType<JobResponse>(Assert.IsType<AcceptedResult>(await Functions.Create(Request("""{"input":"hallo"}"""), cancellationToken)).Value);
 
-        await Functions.Process(new JobMessage("p", "1"), cancellationToken);
+        // Liefert die Nachrichten wie der Functions-Host an den Dispatcher, bis die Queue leer ist.
+        var deliveries = await provider.CreateJobHost().RunUntilIdleAsync(JobRegistration.QueueName, cancellationToken: cancellationToken);
 
-        var job = jobs.Rows[("p", "1")];
-        Assert.Equal((JobStatus.Done, "HALLO", 1), (job.Status, job.Result, job.Attempts));
+        Assert.Contains(deliveries, d => d.Outcome == JobOutcome.Completed);
+        var job = Assert.IsType<JobResponse>(Assert.IsType<OkObjectResult>(await Functions.Get(Request(null), created.Id, cancellationToken)).Value);
+        Assert.Equal((JobState.Done, "HALLO", 1), (job.Status, job.Result, job.Attempts));
     }
 
     [Fact]
-    public async Task Process_SameMessageTwice_LeavesDoneJobAlone()
+    public async Task Handler_SameJobTwice_LeavesDoneJobAlone()
     {
-        jobs.Rows[("p", "1")] = new JobStatus { PartitionKey = "p", RowKey = "1", Input = "hallo" };
+        await Jobs.AddAsync(new JobStatus("p", "1", "hallo"), cancellationToken);
+        var handler = Handler();
 
-        await Functions.Process(new JobMessage("p", "1"), cancellationToken);
-        await Functions.Process(new JobMessage("p", "1"), cancellationToken);
+        await handler.HandleAsync(new RunJob("p", "1"), Context(1), cancellationToken);
+        await handler.HandleAsync(new RunJob("p", "1"), Context(2), cancellationToken);
 
-        Assert.Equal(1, jobs.Rows[("p", "1")].Attempts);
+        var job = await Jobs.In("p").GetAsync("1", cancellationToken);
+        Assert.Equal((JobStatus.Done, 1), (job?.Value.Status, job?.Value.Attempts));
     }
 
     [Fact]
-    public async Task Process_UnknownJob_IsIgnored()
+    public async Task Handler_UnknownJob_IsIgnored()
     {
-        await Functions.Process(new JobMessage("p", "missing"), cancellationToken);
+        await Handler().HandleAsync(new RunJob("p", "missing"), Context(1), cancellationToken);
 
-        Assert.Empty(jobs.Rows);
+        Assert.Empty(Storage.Rows(JobStatus.TableName));
     }
+
+    [Fact]
+    public async Task GiveUp_MarksJobFailed()
+    {
+        await Jobs.AddAsync(new JobStatus("p", "1", "hallo") { Status = JobStatus.Running, Result = "halb" }, cancellationToken);
+
+        await Handler().GiveUpAsync(new RunJob("p", "1"), Context(5), new InvalidOperationException("kaputt"), cancellationToken);
+
+        var job = await Jobs.In("p").GetAsync("1", cancellationToken);
+        Assert.Equal((JobStatus.Failed, null), (job?.Value.Status, job?.Value.Result));
+    }
+
+    private RunJobHandler Handler() => new(Jobs, NullLogger<RunJobHandler>.Instance);
+
+    private static JobContext Context(int attempt) =>
+        new("job-1", JobRegistration.QueueName, JobRegistration.RunJobKind, attempt, 5, DateTimeOffset.UnixEpoch);
 
     private static HttpRequest Request(string? json, string? objectId = ObjectId)
     {
@@ -125,78 +160,5 @@ public class JobFunctionsTests
         }
 
         return context.Request;
-    }
-
-    /// <summary>Tabelle im Speicher; jede Schreiboperation vergibt einen neuen ETag.</summary>
-    private sealed class FakeJobTable : ISeedTableRepository<JobStatus>
-    {
-        public Dictionary<(string, string), JobStatus> Rows { get; } = [];
-
-        public string TableName => JobStatus.TableName;
-
-        public Task<JobStatus?> GetAsync(string partitionKey, string rowKey, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Rows.TryGetValue((partitionKey, rowKey), out var job) ? Copy(job) : null);
-
-        public Task<JobStatus> AddAsync(JobStatus entity, CancellationToken cancellationToken = default)
-        {
-            entity.ETag = new ETag(Guid.NewGuid().ToString());
-            Rows.Add((entity.PartitionKey, entity.RowKey), Copy(entity));
-            return Task.FromResult(entity);
-        }
-
-        public Task<JobStatus> UpdateAsync(JobStatus entity, CancellationToken cancellationToken = default) => UpsertAsync(entity, cancellationToken);
-
-        public Task<JobStatus> UpsertAsync(JobStatus entity, CancellationToken cancellationToken = default)
-        {
-            entity.ETag = new ETag(Guid.NewGuid().ToString());
-            Rows[(entity.PartitionKey, entity.RowKey)] = Copy(entity);
-            return Task.FromResult(entity);
-        }
-
-        public async Task<JobStatus?> ModifyAsync(string partitionKey, string rowKey, Func<JobStatus, bool> change, CancellationToken cancellationToken = default)
-        {
-            var job = await GetAsync(partitionKey, rowKey, cancellationToken);
-            return job is null || !change(job) ? job : await UpdateAsync(job, cancellationToken);
-        }
-
-        public Task<bool> DeleteAsync(JobStatus entity, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Rows.Remove((entity.PartitionKey, entity.RowKey)));
-
-        public IAsyncEnumerable<JobStatus> QueryPartitionAsync(string partitionKey, CancellationToken cancellationToken = default) =>
-            Query(Rows.Values.Where(j => j.PartitionKey == partitionKey), cancellationToken);
-
-        public IAsyncEnumerable<JobStatus> QueryAsync(string? filter, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
-
-        private static async IAsyncEnumerable<JobStatus> Query(IEnumerable<JobStatus> rows, [EnumeratorCancellation] CancellationToken cancellationToken = default)
-        {
-            foreach (var row in rows.ToList())
-            {
-                await Task.Yield();
-                yield return Copy(row);
-            }
-        }
-
-        private static JobStatus Copy(JobStatus j) => new()
-        {
-            PartitionKey = j.PartitionKey,
-            RowKey = j.RowKey,
-            ETag = j.ETag,
-            Status = j.Status,
-            Input = j.Input,
-            Result = j.Result,
-            Attempts = j.Attempts,
-        };
-    }
-
-    private sealed class FakeQueue : ISeedQueueSender
-    {
-        public List<(string Queue, object Message)> Sent { get; } = [];
-
-        public Task<string> SendAsync<T>(string queueName, T message, TimeSpan? visibilityDelay = null, CancellationToken cancellationToken = default)
-        {
-            Sent.Add((queueName, message!));
-            return Task.FromResult(Guid.NewGuid().ToString());
-        }
     }
 }
