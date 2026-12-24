@@ -173,16 +173,19 @@ storage:
 #   Beispiel__Zeitzone: Europe/Berlin
 
 # Ausnahmen von den Prüfungen im Build der Pipeline, jede nur mit Begründung (reason). Sie steht so
-# im Pull Request und im Log. Beispiel:
+# im Pull Request und im Log. expires ist der letzte Tag, an dem die Ausnahme gilt (JJJJ-MM-TT, seed-pipelines
+# ab v0.25.0): 14 Tage vorher warnt der Build, danach bricht er wieder ab. Beispiel:
 # build:
 #   # Vorabversion eines direkt referenzierten NuGet-Pakets (Paket-ID); sonst bricht der Build ab
 #   prereleasePackages:
 #     - name: Some.Package
 #       reason: Behebt einen Fehler, den das Projekt braucht; die stabile Version fehlt noch
+#       expires: 2027-03-15
 #   # Bekannte Sicherheitslücke (High, Critical) bewusst hinnehmen: GHSA-ID oder URL der Advisory
 #   ignoreAdvisories:
 #     - id: GHSA-xxxx-xxxx-xxxx
 #       reason: Die betroffene Funktion nutzt das Projekt nicht
+#       expires: 2027-03-15
 
 # Abweichungen je Umgebung; der Name entspricht environments[].name in azure-pipelines.yml.
 # Rangfolge der App-Settings: Seed-eigene vor environments.<name>.settings vor settings.
