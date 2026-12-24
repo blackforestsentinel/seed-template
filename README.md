@@ -86,16 +86,18 @@ Viele Projekte entstehen mit Coding-Agents. Deshalb setzt der Build die Regeln d
 - **Fachliche Endpunkte brauchen sso:** Ohne sso startet die API nicht, solange eine Function mit `[RequireCapability]`, `[RequireAnyRole]`, `[AllowWithoutRole]` oder `[RequireScope]` aufrufbar ist. Vor der ersten eigenen Function deshalb `features.sso: true` setzen; ohne sso geht nur `[AllowAnonymous]`, und das bleibt anonym, auch wenn sso später kommt. `api/Api.Tests/SsoTests.cs` prüft im Build, dass jede solche Function ohne sso abgeschaltet ist, in Azure über `sso_example_functions` (`infra/main.tf`) bzw. `storage_example_functions` (`infra/storage.tf`), lokal über `local.settings.sample.json`.
 - **Wertelisten:** Feste Werte als `enum` mit `[JsonConverter(typeof(JsonStringEnumConverter<T>))]`, wie `JobState` im Beispiel `api/Api/Jobs`. Dann steht die Liste im OpenAPI-Dokument, und der Custom Connector zeigt eine Auswahl; ein `string` mit Konstanten zeigt nur ein freies Feld.
 - **Ausnahmen mit Begründung:** Jede Begründung hat mindestens zehn Zeichen: `Justification`, Kommentar am `#pragma`, `reason` in `project.yaml` und Trivy-Ausnahmen. `[SuppressMessage(…, Justification = "…")]` ohne Begründung ist ein Fehler (`SEEDSUPPRESS001`), ebenso `#pragma warning disable` ohne `//`-Kommentar in derselben Zeile (`SEEDSUPPRESS002`). `SEEDAUTH001`–`003` und `SEEDSUPPRESS*` lassen sich weder per `.editorconfig` noch `NoWarn` noch `#pragma` abschalten, nur mit `[SuppressMessage("Security", "SEEDAUTH001", Justification = "…")]`. Wer RS0030 oder eine `SEED…`-Regel in `.editorconfig`, `*.props` oder `*.csproj` abschwächt, braucht einen Kommentar mit Begründung in der Zeile davor, sonst bricht die Pipeline ab; pauschale Abschaltungen wie `RunAnalyzers false` meldet sie als Warnung.
-- **Pakete:** Vorabversionen direkt referenzierter NuGet-Pakete und bekannte Sicherheitslücken der Stufen High und Critical, auch in transitiven Paketen, brechen den Build, außer sie stehen mit Begründung unter `build` in `project.yaml` (`id`: GHSA-ID oder URL der Advisory). Lücken der Stufen Low und Moderate und veraltete Pakete sind Warnungen:
+- **Pakete:** Vorabversionen direkt referenzierter NuGet-Pakete und bekannte Sicherheitslücken der Stufen High und Critical, auch in transitiven Paketen, brechen den Build, außer sie stehen mit Begründung unter `build` in `project.yaml` (`id`: GHSA-ID oder URL der Advisory). `expires` ist der letzte Tag, an dem die Ausnahme gilt (seed-pipelines ab v0.25.0): In den 14 Tagen davor warnt der Build, danach zählt der Fund wieder und bricht ihn ab. Ohne `expires` gilt sie weiter, mit einer Warnung in jedem Lauf. Lücken der Stufen Low und Moderate und veraltete Pakete sind Warnungen:
 
   ```yaml
   build:
     prereleasePackages:
       - name: Some.Package          # NuGet-Paket-ID
         reason: Behebt einen Fehler, den das Projekt braucht
+        expires: 2027-03-15
     ignoreAdvisories:
       - id: GHSA-xxxx-xxxx-xxxx
         reason: Die betroffene Funktion nutzt das Projekt nicht
+        expires: 2027-03-15
   ```
 - **Besitzer:** `owner` in `project.yaml`, die Adresse eines Teams oder Verteilers, steht als Tag `owner` an allen Azure-Ressourcen und als Notiz an den App-Registrierungen und bekommt alle Alarme, auch den vor dem Ablauf eines Secrets. Leer (`""`) gibt es weder Tag noch Notiz noch Empfänger.
 - **Offene Angaben:** Je `TODO(onboarding)` in `project.yaml` warnt die Pipeline, bis die Angabe nachgetragen ist.

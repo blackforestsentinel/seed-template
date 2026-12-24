@@ -66,8 +66,8 @@ Dieses Projekt entsteht aus Sentinel Seed. Die Regeln gelten für jede Änderung
 
 ## Pakete
 
-- Keine Vorabversionen (`-preview`, `-rc`, `-beta` …) von NuGet- oder npm-Paketen. Eine Ausnahme für ein direkt referenziertes NuGet-Paket steht mit Begründung unter `build.prereleasePackages` in `project.yaml`.
-- Eine bekannte Sicherheitslücke der Stufe High oder Critical bricht den Build. Hinnehmen nur bewusst: mit `id` (GHSA-ID oder URL der Advisory) und Begründung unter `build.ignoreAdvisories`. Besser das Paket anheben.
+- Keine Vorabversionen (`-preview`, `-rc`, `-beta` …) von NuGet- oder npm-Paketen. Eine Ausnahme für ein direkt referenziertes NuGet-Paket steht mit Begründung und `expires` unter `build.prereleasePackages` in `project.yaml`.
+- Eine bekannte Sicherheitslücke der Stufe High oder Critical bricht den Build. Hinnehmen nur bewusst: mit `id` (GHSA-ID oder URL der Advisory), Begründung und `expires` (letzter gültiger Tag, `JJJJ-MM-TT`) unter `build.ignoreAdvisories`; danach bricht der Build wieder ab. Besser das Paket anheben.
 - `Bfs.Seed.*`, `@blackforestsentinel/seed-web-*` und die Refs auf seed-pipelines (`azure-pipelines.yml`) und seed-terraform (`infra/*.tf`) gemeinsam auf Release-Versionen anheben, nach den Release-Notes.
 
 ## Infrastruktur (`infra/`)
