@@ -25,6 +25,52 @@ Dieses Projekt entsteht aus Sentinel Seed. Die Regeln gelten für jede Änderung
 - Verbotene APIs stehen in `api/BannedSymbols.txt`, die Meldung von RS0030 nennt die Alternative: Zeit über `TimeProvider` (in `Program.cs` registriert), HTTP über `IHttpClientFactory`, Einstellungen über `IConfiguration`, Logs über `ILogger<T>`, `await` statt `.Result`, `.Wait()` und `Thread.Sleep`.
 - Zeitzonen kommen aus einer Einstellung (`settings` in `project.yaml`), nie aus dem Server.
 
+## Laufende Kosten
+
+Jeder Timer und jede Queue kostet auch ohne Nutzer: Der Host fragt sie alle paar Sekunden ab, und jeder Lauf weckt die App und schreibt Logs.
+
+- **Timer höchstens alle 12 Stunden**, meist einmal je Nacht. Aktueller werden Daten, wenn jemand die Seite öffnet oder auf „Aktualisieren“ klickt, nicht durch einen kürzeren Takt.
+- Läuft ein Timer öfter oder steht sein Zeitplan in einer Einstellung (`%Name%`), braucht er `[FrequentTimer("Grund", RequestedBy = "Person oder Team")]`, sonst bricht der Build ab (SEEDCOST001, SEEDCOST002; ab Bfs.Seed 0.15.0). **Vorher die Person fragen**, ob sie den Takt will, und ihr sagen, dass er laufend kostet. Grund und Namen nie erfinden; ohne Antwort bleibt es beim seltenen Lauf.
+- **Eine nächtliche Function für alle Wartungsschritte**, nicht ein Timer je Schritt. Ein Schritt, der scheitert, hält die anderen nicht auf; am Ende scheitert der Lauf trotzdem, damit der Alarm greift (Paket `Microsoft.Azure.Functions.Worker.Extensions.Timer`):
+
+  ```csharp
+  /// <summary>Ein Schritt der nächtlichen Wartung; in Program.cs als IMaintenanceStep registriert.</summary>
+  public interface IMaintenanceStep
+  {
+      Task RunAsync(CancellationToken cancellationToken);
+  }
+
+  public sealed class NightlyMaintenance(IEnumerable<IMaintenanceStep> steps, ILogger<NightlyMaintenance> logger)
+  {
+      [Function("NightlyMaintenance")]
+      public async Task Run([TimerTrigger("0 15 2 * * *")] TimerInfo timer, CancellationToken cancellationToken)
+      {
+          var failures = new List<Exception>();
+          foreach (var step in steps)
+          {
+              try
+              {
+                  await step.RunAsync(cancellationToken);
+              }
+              catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+              {
+                  logger.LogError(exception, "Wartungsschritt {Schritt} gescheitert", step.GetType().Name);
+                  failures.Add(exception);
+              }
+          }
+
+          if (failures.Count > 0)
+          {
+              throw new AggregateException("Nächtliche Wartung unvollständig", failures);
+          }
+      }
+  }
+  ```
+
+- **Eine Queue mit mehreren Arten von Jobs** statt einer Queue je Schritt: `AddJobQueue(…, q => q.Job<A>("a").Job<B>("b"))` und je Art ein Handler, wie in `api/Api/Jobs/JobRegistration.cs`. Kein Trigger auf `…-poison`-Queues: Endgültig gescheiterte Jobs liegen in der Tabelle `sentinelfailedjobs`.
+- Alarme zu Exceptions kommen einmal am Tag. `monitoring.critical: true` (alle 15 Minuten) nur, wenn die Person die App ausdrücklich als kritisch bezeichnet.
+- Je Durchlauf eine Zeile loggen, nicht je Element. `monitoring.dailyCapGb` und `monitoring.budget` nicht anheben, um eine Warnung loszuwerden: erst die Ursache suchen, dann die Person fragen.
+
 ## Secrets
 
 - Secrets nur im Key Vault: Name unter `keyVault.secrets` in `project.yaml`, lesen per `SeedSecrets.Get("name")`. Den Wert setzt ein Mensch.
@@ -80,7 +126,7 @@ Dieses Projekt entsteht aus Sentinel Seed. Die Regeln gelten für jede Änderung
 - Eine Regel auszusetzen braucht eine Begründung von **mindestens zehn Zeichen**, die im PR steht. Das gilt für `Justification`, den Kommentar am `#pragma`, `reason` in `project.yaml` und Trivy-Ausnahmen. Build und Pipeline prüfen es:
   - `[SuppressMessage("Kategorie", "ID", Justification = "Grund")]` am kleinsten passenden Element, sonst SEEDSUPPRESS001;
   - `#pragma warning disable ID // Grund` mit dem Kommentar in derselben Zeile, sonst SEEDSUPPRESS002; `#pragma warning restore ID` direkt danach.
-- SEEDAUTH001–003, SEEDSUPPRESS001 und SEEDSUPPRESS002 sind Fehler und nicht abschaltbar: weder per `.editorconfig` noch `NoWarn` noch `#pragma`. Die einzige Ausnahme ist `[SuppressMessage("Security", "SEEDAUTH001", Justification = "…")]` mit Begründung. Das gilt auch in generiertem Code.
+- SEEDAUTH001–003, SEEDCOST001, SEEDCOST002, SEEDSUPPRESS001 und SEEDSUPPRESS002 sind Fehler und nicht abschaltbar: weder per `.editorconfig` noch `NoWarn` noch `#pragma`. Die einzige Ausnahme ist `[SuppressMessage("Security", "SEEDAUTH001", Justification = "…")]` mit Begründung. Das gilt auch in generiertem Code.
 - Wer RS0030 oder eine `SEED…`-Regel in `.editorconfig`, `*.props` oder `*.csproj` abschwächt, schreibt in die Zeile davor einen Kommentar mit Begründung; sonst bricht die Pipeline ab. Pauschale Abschaltungen (`RunAnalyzers false`, `dotnet_analyzer_diagnostic.severity = none`) meldet sie als Warnung. Kein `<NoWarn>` und keine abgeschwächte Schwere ohne Begründung im Kommentar daneben.
 
 ## Build und Format

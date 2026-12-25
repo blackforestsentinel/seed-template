@@ -118,16 +118,22 @@ monitoring:
   # [betrieb@example.org], zusätzlich zu owner. Ohne Empfänger und ohne owner gibt es keine
   # Alarme und kein Budget.
   recipients: []
-  # Monatsbudget der Resource Group je Umgebung in der Abrechnungswährung, z. B.
-  # { dev: 20, prod: 100 }. Warnung bei 80 % und wenn die Prognose den Betrag übersteigt.
-  budget: {}
+  # Monatsbudget der Resource Group in der Abrechnungswährung: ein Betrag für jede Umgebung oder je
+  # Umgebung, z. B. { dev: 5, prod: 20 }. Warnt bei 80 % und wenn die Prognose den Betrag übersteigt,
+  # schaltet aber nichts ab. Knapp ansetzen, damit ein Ausreißer auffällt. 0: kein Budget.
+  budget: 5
+  # Alarme zu Exceptions und Tageslimit kommen einmal am Tag. Nur für eine kritische App, bei der jemand
+  # sofort handelt, true: dann alle 15 Minuten, mit einer Alarmregel mehr. Auch je Umgebung: { prod: true }.
+  critical: false
   # Alarm ab so vielen Exceptions in einer Stunde
   exceptionsPerHour: 5
   # Abstand der Health-Checks auf /api/health in Stunden (1 bis 12). Jeder Aufruf startet die
   # Function nach einer Ruhephase und schreibt Logs; seltener spart Freikontingent und Log-Kosten.
   healthCheckHours: 4
-  # Tageslimit für Logs in GB; danach nimmt Azure bis 0 Uhr UTC keine Telemetrie mehr an
-  dailyCapGb: 1
+  # Tageslimit für Logs in GB; danach nimmt Azure bis zur täglichen Rücksetzung keine Telemetrie
+  # mehr an, auch keine für Alarme. 5 GB im Monat sind frei, für alle Projekte des
+  # Abrechnungskontos zusammen. Reicht es nicht, erst die Ursache suchen, dann anheben.
+  dailyCapGb: 0.1
 
 # Nur mit features.keyVault. Terraform legt je Secret einen Platzhalter an; den Wert setzt ein
 # Mensch per CLI oder Portal (README, „Secret setzen“). Die Function liest stripe-key als

@@ -101,7 +101,7 @@ locals {
 }
 
 module "core" {
-  source = "git::https://github.com/blackforestsentinel/seed-terraform.git//core?ref=v0.22.0"
+  source = "git::https://github.com/blackforestsentinel/seed-terraform.git//core?ref=v0.23.0"
 
   name        = local.cfg.project
   environment = var.environment
@@ -130,7 +130,7 @@ module "core" {
 }
 
 module "sso" {
-  source = "git::https://github.com/blackforestsentinel/seed-terraform.git//sso?ref=v0.22.0"
+  source = "git::https://github.com/blackforestsentinel/seed-terraform.git//sso?ref=v0.23.0"
   count  = local.sso ? 1 : 0
 
   name        = local.cfg.project
@@ -187,7 +187,7 @@ module "sso" {
 
 # Alarme gehen an monitoring.recipients und owner; ohne beide gibt es weder Alarme noch Budget.
 module "monitoring" {
-  source = "git::https://github.com/blackforestsentinel/seed-terraform.git//monitoring?ref=v0.22.0"
+  source = "git::https://github.com/blackforestsentinel/seed-terraform.git//monitoring?ref=v0.23.0"
   count  = length(local.alert_recipients) > 0 || local.owner != null ? 1 : 0
 
   name                       = local.cfg.project
@@ -201,9 +201,11 @@ module "monitoring" {
   owner                      = local.owner
   exception_threshold        = try(local.cfg.monitoring.exceptionsPerHour, null)
   health_check_url           = "${module.core.function_app_url}/api/health"
+  # Kritische App: Exceptions und Tageslimit alle 15 Minuten statt einmal am Tag. true, oder je Umgebung.
+  frequent_alerts = try(tobool(local.cfg.monitoring.critical), local.cfg.monitoring.critical[var.environment], null)
   # Abstand in Stunden; ohne Angabe der Default des Moduls (4).
   health_check_interval_hours = try(local.cfg.monitoring.healthCheckHours, null)
-  # Betrag je Umgebung oder einer für alle; ohne Betrag kein Budget.
+  # Betrag je Umgebung oder einer für alle; ohne Betrag der Default des Moduls (5), 0 ohne Budget.
   budget_amount = try(tonumber(local.cfg.monitoring.budget), local.cfg.monitoring.budget[var.environment], null)
   # Alarm 30 Tage vor dem Ablauf eines Secrets mit Ablaufdatum und beim Ablauf (Event Grid).
   key_vault_ids = { for m in module.keyvault : "keyvault" => m.key_vault_id }
@@ -212,7 +214,7 @@ module "monitoring" {
 # Secrets aus keyVault.secrets: Platzhalter im Vault, App-Settings Secrets__<Name> als
 # Key-Vault-Referenz. Die Werte setzt ein Mensch (README, „Secret setzen“).
 module "keyvault" {
-  source = "git::https://github.com/blackforestsentinel/seed-terraform.git//keyvault?ref=v0.22.0"
+  source = "git::https://github.com/blackforestsentinel/seed-terraform.git//keyvault?ref=v0.23.0"
   count  = local.key_vault ? 1 : 0
 
   name                           = local.cfg.project

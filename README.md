@@ -467,29 +467,31 @@ Geänderte Settings ändern die Function App: Die Pipeline wartet auf die Infras
 
 ## Monitoring
 
-Jede Umgebung hat Application Insights mit Log Analytics. Application Insights nimmt nur Telemetrie mit Entra-Token an; die Function sendet per Managed Identity. Das Tageslimit für Logs (`dailyCapGb`, Default 1 GB) schützt vor Kostenausreißern, etwa durch eine Log-Schleife; ist es erreicht, kommt bis 0 Uhr UTC keine Telemetrie mehr an.
+Jede Umgebung hat Application Insights mit Log Analytics. Application Insights nimmt nur Telemetrie mit Entra-Token an; die Function sendet per Managed Identity. Das Tageslimit für Logs (`dailyCapGb`, Default 0,1 GB) schützt vor Kostenausreißern, etwa durch eine Log-Schleife; ist es erreicht, kommt bis zur täglichen Rücksetzung keine Telemetrie mehr an; deren Stunde legt Azure je Workspace fest.
+
+**Weniger Logs:** `api/Api/host.json` lässt Startmeldungen des Functions-Hosts erst ab Warning durch und schaltet seine Leistungsindikatoren ab; `AddSeedCore()` macht dasselbe für Bibliotheken wie HttpClient und Azure-SDK (README von `Bfs.Seed.Functions.Core`). `Host.Results` und `Host.Aggregator` bleiben unverändert, sonst fehlten die Aufrufe unter „Requests“ und „Monitor“. Zur Fehlersuche die Kategorie vorübergehend auf `Information` setzen.
 
 Alarme und Budget schaltet ein Empfänger in `project.yaml` ein, unter `monitoring.recipients` oder als `owner`:
 
 ```yaml
 monitoring:
   recipients: [betrieb@example.org]
-  budget: { dev: 20, prod: 100 }
+  budget: { dev: 5, prod: 20 }
+  critical: false
   exceptionsPerHour: 5
   healthCheckHours: 4
-  dailyCapGb: 1
+  dailyCapGb: 0.1
 ```
 
 Dann legt Terraform je Umgebung an:
 
 - eine Aktionsgruppe, die an alle Empfänger und `owner` mailt; Azure schickt jeder neuen Adresse einmal eine Bestätigung,
-- einen Alarm, sobald es in einer Stunde `exceptionsPerHour` Exceptions gab,
+- einen Alarm, der einmal am Tag meldet, ob es in einer Stunde mindestens `exceptionsPerHour` Exceptions gab oder das Tageslimit für Logs erreicht war. Eine kritische App setzt `critical: true` (oder je Umgebung `{ prod: true }`): Dann prüfen zwei Alarme alle 15 Minuten,
 - eine Logic App, die alle `healthCheckHours` Stunden (Default 4, höchstens 12) `/api/health` aufruft, und einen Alarm, wenn der Aufruf auch nach Wiederholungen scheitert,
-- einen Alarm, wenn das Tageslimit für Logs erreicht ist, weil bis zum Tageswechsel dann auch die übrigen Alarme still bleiben,
 - mit Feature `keyVault` einen Alarm 30 Tage vor dem Ablauf eines Secrets mit Ablaufdatum und einen beim Ablauf (Event Grid; `infra/providers.tf` registriert dafür `Microsoft.EventGrid`),
-- mit Betrag für die Umgebung ein Monatsbudget der Resource Group in der Abrechnungswährung: Warnung bei 80 % der tatsächlichen Kosten und wenn die Prognose den Betrag übersteigt. `budget: 50` gilt für alle Umgebungen.
+- ein Monatsbudget der Resource Group in der Abrechnungswährung: Warnung bei 80 % der tatsächlichen Kosten und wenn die Prognose den Betrag übersteigt. `budget: 5` (Vorgabe) gilt für jede Umgebung einzeln, `budget: 0` heißt ausdrücklich kein Budget. Es warnt nur und schaltet nichts ab.
 
-Die Meldungen enthalten nur Zählwerte, keine Inhalte von Exceptions oder Logs; die Details stehen in Application Insights. Der Health-Endpunkt muss ohne Token mit 200 antworten, deshalb trägt er `[AllowAnonymous]`. Jeder Health-Check startet die Function nach einer Ruhephase und schreibt deren Startmeldungen in die Logs; ein kürzerer Abstand meldet Ausfälle früher, kostet aber Freikontingent und Log-Volumen. Health-Check und Alarme kosten zusammen rund 1 Euro im Monat je Umgebung, Details und Entscheidungen im [Modul monitoring](https://github.com/blackforestsentinel/seed-terraform/tree/main/monitoring).
+Die Meldungen enthalten nur Zählwerte, keine Inhalte von Exceptions oder Logs; die Details stehen in Application Insights. Der Health-Endpunkt muss ohne Token mit 200 antworten, deshalb trägt er `[AllowAnonymous]`. Jeder Health-Check startet die Function nach einer Ruhephase und schreibt deren Startmeldungen in die Logs; ein kürzerer Abstand meldet Ausfälle früher, kostet aber Freikontingent und Log-Volumen. Health-Check und Alarme kosten zusammen rund 0,60 Euro im Monat je Umgebung, mit `critical: true` rund 1 Euro; Details und Entscheidungen im [Modul monitoring](https://github.com/blackforestsentinel/seed-terraform/tree/main/monitoring).
 
 Ohne `recipients` und ohne `owner` gibt es keine Alarme und kein Budget; Application Insights und das Tageslimit bleiben.
 

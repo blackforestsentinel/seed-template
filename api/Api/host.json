@@ -1,7 +1,18 @@
 {
     "version": "2.0",
     "logging": {
+        "logLevel": {
+            "Host.Startup": "Warning",
+            "Host.Triggers.Timer": "Warning",
+            "Microsoft.Azure.WebJobs.Host.DrainModeManager": "Warning",
+            "Microsoft.Azure.WebJobs.Hosting.JobHostService": "Warning",
+            "Microsoft.Azure.WebJobs.Hosting.OptionsLoggingService": "Warning",
+            "Microsoft.Azure.WebJobs.Script.Description.FunctionGroupListenerDecorator": "Warning",
+            "Microsoft.Azure.WebJobs.Script.WebHost.WebScriptHostHttpRoutesManager": "Warning",
+            "Microsoft.Azure.WebJobs.Script.Workers.Rpc.RpcFunctionInvocationDispatcher": "Warning"
+        },
         "applicationInsights": {
+            "enablePerformanceCountersCollection": false,
             "samplingSettings": {
                 "isEnabled": true,
                 "excludedTypes": "Request"

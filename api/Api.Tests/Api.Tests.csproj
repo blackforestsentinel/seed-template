@@ -8,7 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Bfs.Seed.Storage.Testing" Version="0.14.0" />
+    <PackageReference Include="Bfs.Seed.Storage.Testing" Version="0.15.0" />
     <PackageReference Include="xunit.v3" Version="4.0.4" />
   </ItemGroup>
 
