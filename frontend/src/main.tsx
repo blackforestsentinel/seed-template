@@ -24,7 +24,8 @@ async function start() {
   const auth = await startAuth(config.auth);
   if (auth && !auth.account) {
     // Anmeldeseite; der Knopf leitet zu Entra ID um, danach startet die Seite neu. Wer schon
-    // angemeldet war, kommt meist still über die Sitzung bei Entra ID herein und sieht sie nicht.
+    // angemeldet war, sieht sie nur, wenn die Sitzung bei Entra ID nicht mehr gilt: startAuth()
+    // meldet sonst still an, notfalls per Umleitung ohne Dialog.
     root.render(
       <StrictMode>
         <SignInPage appName={appName} onSignIn={() => auth.login()} />
